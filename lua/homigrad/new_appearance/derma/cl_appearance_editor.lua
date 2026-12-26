@@ -28,10 +28,10 @@ local colors = {
 local cams = {
     All = {pos = Vector(80, 0, 48), look = Vector(0, 0, 36), fov = 42},
     Torso = {pos = Vector(36, 30, 40), look = Vector(0, 0, 46), fov = 39.3, angle = 40},
-    Legs = {pos = Vector(-100, -55.84, 25.38), look = Vector(0, 0, 16.27), fov = 20.75, angle = -160},
+    Legs = {pos = Vector(-100, -55.84, 25.38), look = Vector(0, 0, 16.27), fov = 20.75, angle = 170},
     Boots = {pos = Vector(-100, -18.27, 49.75), look = Vector(0, 0, 0), fov = 7.37, angle = -180, bStanding = true},
     Face = {pos = Vector(24.37, -5.08, 61.93), look = Vector(0, 0, 66), fov = 34.56, angle = -29.24},
-    Hands = {pos = Vector(25.38, 12.18, 22.34), look = Vector(5.08, 1.02, 33.5), fov = 34.99, angle = 104.16},
+    Hands = {pos = Vector(15.38, 12.18, 22.34), look = Vector(5.08, 1.02, 34.5), fov = 34.99, angle = 104.16},
 }
 
 -- Height of the camera of the big preview
@@ -232,20 +232,35 @@ local function IsPanelInside(pnl, container)
     return false
 end
 
-local iconSize, iconSpace, iconColumns = 36, 2, 3
-local detailsWidth = 46
+local iconSize, iconSpace, iconColumns = 62, 3, 3
+local detailsTall = 26
 
 -- opts: search = true for a search bar, tags = {words} for buttons below it, details = true for a panel with the description
 local function CreateMenu(title, h, opts)
     local menu = vgui.Create("DFrame")
     menu:SetTitle(title)
     -- 8 for the scroll bar and the margins, 14 pixels for the frame
-    local w = (iconSize + iconSpace) * iconColumns - iconSpace + 8 + (opts.details and detailsWidth + 2 or 0)
-    menu:SetSize(ScreenScale(w) + 14, ScreenScale(h))
+    local w = (iconSize + iconSpace) * iconColumns - iconSpace + 8
+    menu:SetSize(ScreenScale(w) + 14, ScreenScale(h + (opts.details and detailsTall or 0)))
     menu:SetPos(math.Clamp(gui.MouseX(), 0, ScrW() - menu:GetWide()), math.Clamp(gui.MouseY(), 0, ScrH() - menu:GetTall()))
     menu:MakePopup()
-    menu:SetDraggable(false)
-    menu:ShowCloseButton(false)
+    menu:SetDraggable(true)
+    menu:SetScreenLock(true)
+    menu:ShowCloseButton(true)
+    menu.btnClose:SetText("")
+
+    local layOut = menu.PerformLayout
+    function menu:PerformLayout(w, h)
+        layOut(self, w, h)
+        local size = ScreenScale(8)
+        self.btnClose:SetSize(size, size)
+        self.btnClose:SetPos(w - size - ScreenScale(2), (ScreenScale(10) - size) / 2)
+        self.lblTitle:SetWide(w - size - ScreenScale(6))
+    end
+
+    function menu.btnClose:Paint(w, h)
+        draw.SimpleText("X", "ZCity_Tiny", w / 2, h / 2, self:IsHovered() and colors.highlightText or colors.mainText, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
 
     function menu:Paint(w, h)
         draw.RoundedBox(8, 0, 0, w, h, colors.menu)
@@ -308,9 +323,9 @@ local function CreateMenu(title, h, opts)
 
     if opts.details then
         local details = vgui.Create("DPanel", menu)
-        details:Dock(RIGHT)
-        details:SetWide(ScreenScale(detailsWidth))
-        details:DockMargin(0, ScreenScale(2), ScreenScale(2), ScreenScale(2))
+        details:Dock(BOTTOM)
+        details:SetTall(ScreenScale(detailsTall))
+        details:DockMargin(ScreenScale(2), 0, ScreenScale(2), ScreenScale(2))
         function details:Paint(w, h) DrawBox(w, h, colors.details) end
 
         local function AddLabel(font, color, text)
@@ -348,9 +363,10 @@ local function CreateMenu(title, h, opts)
         icon.SearchName = opts.search or opts.name
 
         local pulse, bHovered = 0, false
+        icon.Equipped = opts.equipped
         function icon:Paint(w, h)
-            DrawBox(w, h, bHovered and colors.iconHover or colors.icon, opts.equipped and colors.equippedBorder or bHovered and colors.scrollbarGripHover or colors.icon, opts.equipped and 2 or 1)
-            if opts.equipped then draw.RoundedBox(4, 0, 0, w, h, colors.equipped) end
+            DrawBox(w, h, bHovered and colors.iconHover or colors.icon, self.Equipped and colors.equippedBorder or bHovered and colors.scrollbarGripHover or colors.icon, self.Equipped and 2 or 1)
+            if self.Equipped then draw.RoundedBox(4, 0, 0, w, h, colors.equipped) end
             surface.SetDrawColor(255, 255, 255, pulse * 100)
             surface.DrawRect(0, 0, w, h)
         end
@@ -383,9 +399,9 @@ local function CreateMenu(title, h, opts)
             opts.onSelect()
             surface.PlaySound(opts.sound or "player/weapon_draw_0" .. math.random(2, 5) .. ".wav")
             pulse = 1
-            timer.Simple(0.12, function()
-                if IsValid(menu) then menu:Close() end
-            end)
+            for _, child in ipairs(self:GetParent():GetChildren()) do
+                child.Equipped = child == self
+            end
         end
 
         function icon:OnMousePressed(key)
@@ -645,11 +661,22 @@ end
 
 function PANEL:Randomize()
     local tbl = APmodule.GetRandomAppearance()
-    tbl.AName, tbl.AAttachments = self.AppearanceTable.AName, self.AppearanceTable.AAttachments
+    tbl.AName = self.AppearanceTable.AName
 
     for strGroup, sexes in pairs(APmodule.Bodygroups) do
         local data, strName = table.Random(sexes[APmodule.GetModelData(tbl.AModel).sex and 2 or 1])
         if data and (not data[2] or lply:PS_HasItem(data.ID) or APmodule.GetAccessToAll(lply)) then tbl.ABodygroups[strGroup] = strName end
+    end
+
+    tbl.AAttachments = {}
+    for i, placements in ipairs({{head = true, ears = true}, {face = true}, {torso = true, spine = true}}) do
+        local choices = {}
+        for id, data in pairs(hg.Accessories) do
+            if id ~= "none" and placements[data.placement] and not data.disallowinappearance and (not data.bPointShop or lply:PS_HasItem(id) or APmodule.GetAccessToAll(lply)) then
+                choices[#choices + 1] = id
+            end
+        end
+        tbl.AAttachments[i] = (#choices > 0 and math.random(2) == 1) and choices[math.random(#choices)] or "none"
     end
 
     surface.PlaySound("player/weapon_draw_0" .. math.random(2, 5) .. ".wav")
@@ -695,6 +722,7 @@ function PANEL:CreateViewer()
     function viewer:Think()
         if not IsValid(self.Entity) then self:SetModel(APmodule.GetModelData(main.AppearanceTable.AModel).mdl) end
 
+        if not IsValid(main.Menu) then main.CamId = "All" end
         local bAll = main.CamId == "All"
         fov = LerpFT(0.05, fov, bAll and 75 or 35)
         pitch = LerpFT(0.05, pitch, bAll and 11 or 0)
@@ -713,7 +741,7 @@ function PANEL:CreateViewer()
             ent:SetNWString("Colthesmain", tbl.AClothes.main)
 
             local bFemale = APmodule.GetModelData(tbl.AModel).sex
-            main.Extras:SetVisible(not table.IsEmpty(APmodule.GetBodygroupOptions(ent, "glasses", bFemale)))
+            main.Extras:SetVisible(not table.IsEmpty(APmodule.GetBodygroupOptions(ent, "glasses", bFemale)) or not table.IsEmpty(APmodule.GetBodygroupOptions(ent, "hair", bFemale)))
         end
 
         local mouseX, mouseY = input.GetCursorPos()
@@ -897,12 +925,13 @@ end
 function PANEL:CreateSelectors()
     local main, viewer = self, self.Viewer
 
-    -- side: -1 left, 1 right. They move a little with the mouse
+    -- side: -1 left, 1 right. They move a little with the mouse. row can be a number or a function
     local function AddSelector(text, side, row, onClick)
         local button = CreateButton(viewer, text, 100, 16, onClick)
         function button:Think()
+            local n = isfunction(row) and row() or row
             local x = side == -1 and ScrW() * 0.1 + viewer.LookX * 25 or ScrW() * 0.5 + viewer.LookX * 75
-            self:SetPos(x, ScrH() * 0.2 + ScreenScale(32) * row)
+            self:SetPos(x, ScrH() * 0.2 + ScreenScale(32) * n)
         end
 
         return button
@@ -918,7 +947,14 @@ function PANEL:CreateSelectors()
     AddSelector("Face", -1, 1, function() self:OpenAccessoryMenu(2, "Select Face Accessory", "Face", {face = true}) end)
     AddSelector("Body", -1, 2, function() self:OpenAccessoryMenu(3, "Select Body Accessory", "Torso", {torso = true, spine = true}) end)
 
-    local color = AddSelector("Color", -1, 3, function() self:OpenColorMenu() end)
+    self.Extras = AddSelector("Extras", -1, 3, function()
+        local menu = self:OpenMenu("Face", "Glasses and Hair", 160, {details = true})
+        self:AddBodygroupLooks(menu, "Face", "glasses", "Glasses")
+        self:AddBodygroupLooks(menu, "Face", "hair", "Hair")
+    end)
+    self.Extras:SetVisible(false)
+
+    local color = AddSelector("Color", -1, function() return main.Extras:IsVisible() and 4 or 3 end, function() self:OpenColorMenu() end)
     function color:PaintOver(w, h)
         local clr = main.AppearanceTable.AColor
         surface.SetDrawColor(clr.r, clr.g, clr.b)
@@ -938,16 +974,7 @@ function PANEL:CreateSelectors()
     end
 
     AddSelector("Gloves", 1, 3, function() self:OpenGlovesMenu() end)
-    local faceSelector = AddSelector("Facemap", 1, 4, function() self:OpenFaceMenu() end)
-
-    -- only the Black Mesa citizens have these
-    self.Extras = CreateButton(viewer, "Extras", 50, 16, function()
-        local menu = self:OpenMenu("Face", "Glasses and Hair", 160, {details = true})
-        self:AddBodygroupLooks(menu, "Face", "glasses", "Glasses")
-        self:AddBodygroupLooks(menu, "Face", "hair", "Hair")
-    end)
-    self.Extras:SetVisible(false)
-    AttachTo(self.Extras, faceSelector)
+    AddSelector("Facemap", 1, 4, function() self:OpenFaceMenu() end)
 
     local function AddCorner(text, row, onClick)
         local button = CreateButton(viewer, text, 78, 12, onClick)
