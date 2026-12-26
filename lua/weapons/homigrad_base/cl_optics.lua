@@ -105,6 +105,7 @@ function SWEP:DoRT()
 	local att = self:GetMuzzleAtt(gun, true)
 	local owner = self:GetOwner()
 	
+	if not owner:IsPlayer() then return end -- the gun of a dead player belongs to the ragdoll
 	if not att then return end
 	if not self.sizeperekrestie then return end
 	
