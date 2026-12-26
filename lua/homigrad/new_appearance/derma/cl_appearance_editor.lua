@@ -232,6 +232,21 @@ local function IsPanelInside(pnl, container)
     return false
 end
 
+local function CursorInside(pnl)
+    local parent = pnl
+    while IsValid(parent) do
+        if parent.Closed or not parent:IsVisible() then return false end
+        parent = parent:GetParent()
+    end
+    if not IsValid(pnl) then return false end
+
+    local x, y = pnl:LocalToScreen(0, 0)
+    local mx, my = gui.MouseX(), gui.MouseY()
+    if mx < x or my < y or mx >= x + pnl:GetWide() or my >= y + pnl:GetTall() then return false end
+    local hovered = vgui.GetHoveredPanel()
+    return IsValid(hovered) and (hovered == pnl or IsPanelInside(hovered, pnl))
+end
+
 local iconSize, iconSpace, iconColumns = 62, 3, 3
 local detailsTall = 26
 
@@ -275,7 +290,30 @@ local function CreateMenu(title, h, opts)
     end
 
     function menu:OnFocusChanged(gained)
-        if not gained and not IsPanelInside(vgui.GetKeyboardFocus(), self) then self:Close() end
+        if not gained and not self.Closed and not IsPanelInside(vgui.GetKeyboardFocus(), self) then self:Close() end
+    end
+
+    local baseClose = menu.Close
+    function menu:Close()
+        if self.Closed then return end
+        self.Closed = true
+        self.HoveredIcon = nil
+        self:SetVisible(false)
+        self:SetMouseInputEnabled(false)
+        self:SetKeyboardInputEnabled(false)
+        baseClose(self)
+        timer.Simple(0, function()
+            if IsValid(self) then self:Remove() end
+        end)
+    end
+
+    local press = menu.OnMousePressed
+    function menu:OnMousePressed(key)
+        if self.Closed or not CursorInside(self) then
+            self:Close()
+            return
+        end
+        if press then press(self, key) end
     end
 
     if opts.search then
@@ -383,13 +421,25 @@ local function CreateMenu(title, h, opts)
         end
 
         function icon:Think()
-            local bNow = self:IsHovered() or self:IsChildHovered()
+            if menu.Closed or not IsValid(menu) then
+                if bHovered then
+                    bHovered = false
+                    if opts.onHoverEnd then opts.onHoverEnd() end
+                end
+                return
+            end
+
+            local bNow = CursorInside(self) and CursorInside(menu)
             if bNow and not bHovered then
+                menu.HoveredIcon = self
                 if IsValid(menu.DetailName) then
                     menu.DetailName:SetText(opts.name)
                     menu.DetailText:SetText(isfunction(opts.text) and opts.text() or opts.text or "")
                 end
                 if opts.onHover then opts.onHover() end
+            elseif bHovered and not bNow and menu.HoveredIcon == self then
+                menu.HoveredIcon = nil
+                if opts.onHoverEnd then opts.onHoverEnd() end
             end
             bHovered = bNow
             pulse = Lerp(FrameTime() * 8, pulse, 0)
@@ -405,6 +455,11 @@ local function CreateMenu(title, h, opts)
         end
 
         function icon:OnMousePressed(key)
+            if menu.Closed or not CursorInside(self) or not CursorInside(menu) then
+                if IsValid(menu) then menu:Close() end
+                return
+            end
+
             if key ~= MOUSE_RIGHT then
                 self:Select()
             elseif opts.link then
@@ -483,6 +538,11 @@ function PANEL:AddLook(menu, camId, opts, change)
     end
 
     function opts.onHover() Apply() end
+
+    function opts.onHoverEnd()
+        CopyInto(tbl, menu.PreviewBase)
+        if IsValid(self) then self:Refresh() end
+    end
 
     function opts.onSelect()
         Apply()
@@ -601,8 +661,11 @@ function PANEL:OpenAccessoryMenu(index, title, camId, placements)
     local worn = tbl.AAttachments[index]
     local menu = self:OpenMenu(camId, title, 156, {search = true})
 
-    -- hovering puts it on the big preview, closing without a click takes it off again
-    function menu.OnCancel() tbl.AAttachments[index] = worn end
+    local function Show(id)
+        tbl.AAttachments[index] = id
+    end
+
+    function menu.OnCancel() Show(worn) end
 
     local function AddIcon(id, name, create, paintOver)
         menu:AddIcon({
@@ -612,7 +675,8 @@ function PANEL:OpenAccessoryMenu(index, title, camId, placements)
             paintOver = paintOver,
             equipped = worn == id,
             sound = "player/clothes_generic_foley_0" .. math.random(5) .. ".wav",
-            onHover = function() tbl.AAttachments[index] = id end,
+            onHover = function() Show(id) end,
+            onHoverEnd = function() Show(worn) end,
             onSelect = function() worn = id end
         })
     end
@@ -775,9 +839,18 @@ function PANEL:CreateViewer()
     end
 
     function viewer:PostDrawModel(ent)
+        local keep = {}
         for _, id in ipairs(main.AppearanceTable.AAttachments) do
+            keep[id] = true
             DrawAccesories(ent, ent, id, hg.Accessories[id], false, true)
         end
+
+        for id, model in pairs(ent.modelAccess or {}) do
+            if keep[id] then continue end
+            if IsValid(model) then model:Remove() end
+            ent.modelAccess[id] = nil
+        end
+
         ent:SetupBones()
     end
 end
