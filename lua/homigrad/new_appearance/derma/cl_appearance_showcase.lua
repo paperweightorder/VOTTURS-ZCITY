@@ -4,7 +4,7 @@ local cams = {
     Outfit = {pos = Vector(120, 0, 38), look = Vector(0, 0, 30), fov = 16, angle = 0},
     MaleFace = {pos = Vector(45, 2, 66), look = Vector(7, 2, 64), fov = 20, angle = 0},
     FemaleFace = {pos = Vector(45, 2, 63), look = Vector(7, 2, 63), fov = 20, angle = 0},
-    Bodygroups = {pos = Vector(220, -45, 60), look = Vector(0, 0, 38), fov = 24, angle = 0},
+    Bodygroups = {pos = Vector(180, -45, 60), look = Vector(0, 0, 32), fov = 24, angle = 0},
 }
 
 local clr_item = Color(20, 20, 20)
