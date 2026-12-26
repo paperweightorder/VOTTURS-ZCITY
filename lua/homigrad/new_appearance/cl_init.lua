@@ -324,15 +324,10 @@ function DrawAccesories(ply, ent, accessories,accessData, islply, force, setup)
 
 	if accessData.bone != "ValveBiped.Bip01_Head1" then
 		fit = nil
-	elseif fit[accessData.model] then
-		fit = fit[accessData.model]
 	else
-		local onFace = accessData.placement == "face" or accessData.placement == "spine"
-		if model:GetFlexIDByName(fem and "female_01" or "male_01") then
-			fit = onFace and fit.shapedFace or not onFace and fit.shapedHead
-		else
-			fit = onFace and fit.face or not onFace and fit.head
-		end
+		local kind = accessData.fit or accessData.placement == "face" and "glasses" or "head"
+		if model:GetFlexIDByName(fem and "female_01" or "male_01") then kind = "shaped_" .. kind end
+		fit = fit[accessData.model] or fit[kind]
 	end
 
 	local accessPos = accessData[fem and "fempos" or "malepos"]
