@@ -988,7 +988,8 @@ local function getClientTorsoCap(ent, lower)
 	local kind = lower and "lower" or "upper"
 	local model = lower and hg.SeveredTorsoLowerCapModel or hg.SeveredTorsoUpperCapModel
 	local data = clientTorsoCaps[ent]
-	if data and data.kind == kind and data.model == model and IsValid(data.entity) then return data.entity end
+	-- the cap loses its parent when the body leaves the view of the player, and would stay floating in the air
+	if data and data.kind == kind and data.model == model and IsValid(data.entity) and data.entity:GetParent() == ent then return data.entity end
 	removeClientTorsoCap(ent)
 
 	local cap = ClientsideModel(model, RENDERGROUP_OPAQUE)
