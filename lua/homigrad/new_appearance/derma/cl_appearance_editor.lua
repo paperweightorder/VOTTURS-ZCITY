@@ -101,7 +101,7 @@ end
 -- create returns the panel with the model. The item itself handles the clicks
 local lastCreated = 0
 function APmodule.SetLazyPreview(item, create)
-    local paint, think = item.Paint, item.Think
+    local paint = item.Paint
     local preview
     local lastSeen = 0
 
@@ -111,8 +111,6 @@ function APmodule.SetLazyPreview(item, create)
     end
 
     function item:Think()
-        if think then think(self) end
-
         local bSeen = RealTime() - lastSeen < 1
         if IsValid(preview) then
             if not bSeen then preview:Remove() end
@@ -223,30 +221,6 @@ local function MatchesSearch(name, query)
     return true
 end
 
-local function IsPanelInside(pnl, container)
-    while IsValid(pnl) do
-        if pnl == container then return true end
-        pnl = pnl:GetParent()
-    end
-
-    return false
-end
-
-local function CursorInside(pnl)
-    local parent = pnl
-    while IsValid(parent) do
-        if parent.Closed or not parent:IsVisible() then return false end
-        parent = parent:GetParent()
-    end
-    if not IsValid(pnl) then return false end
-
-    local x, y = pnl:LocalToScreen(0, 0)
-    local mx, my = gui.MouseX(), gui.MouseY()
-    if mx < x or my < y or mx >= x + pnl:GetWide() or my >= y + pnl:GetTall() then return false end
-    local hovered = vgui.GetHoveredPanel()
-    return IsValid(hovered) and (hovered == pnl or IsPanelInside(hovered, pnl))
-end
-
 local iconSize, iconSpace, iconColumns = 62, 3, 3
 local detailsTall = 26
 
@@ -259,9 +233,7 @@ local function CreateMenu(title, h, opts)
     menu:SetSize(ScreenScale(w) + 14, ScreenScale(h + (opts.details and detailsTall or 0)))
     menu:SetPos(math.Clamp(gui.MouseX(), 0, ScrW() - menu:GetWide()), math.Clamp(gui.MouseY(), 0, ScrH() - menu:GetTall()))
     menu:MakePopup()
-    menu:SetDraggable(true)
     menu:SetScreenLock(true)
-    menu:ShowCloseButton(true)
     menu.btnClose:SetText("")
 
     local layOut = menu.PerformLayout
@@ -289,32 +261,14 @@ local function CreateMenu(title, h, opts)
         if key == KEY_ESCAPE then self:Close() end
     end
 
-    function menu:OnFocusChanged(gained)
-        if not gained and not self.Closed and not IsPanelInside(vgui.GetKeyboardFocus(), self) then self:Close() end
-    end
-
-    local baseClose = menu.Close
-    function menu:Close()
-        if self.Closed then return end
-        self.Closed = true
-        self.HoveredIcon = nil
-        self:SetVisible(false)
-        self:SetMouseInputEnabled(false)
-        self:SetKeyboardInputEnabled(false)
-        baseClose(self)
-        timer.Simple(0, function()
-            if IsValid(self) then self:Remove() end
-        end)
-    end
-
-    local press = menu.OnMousePressed
-    function menu:OnMousePressed(key)
-        if self.Closed or not CursorInside(self) then
-            self:Close()
-            return
+    -- A click anywhere else closes it
+    hook.Add("VGUIMousePressed", menu, function(_, pnl)
+        while IsValid(pnl) do
+            if pnl == menu or pnl.m_bIsMenuComponent then return end
+            pnl = pnl:GetParent()
         end
-        if press then press(self, key) end
-    end
+        menu:Close()
+    end)
 
     if opts.search then
         local query, activeTag = "", ""
@@ -400,9 +354,11 @@ local function CreateMenu(title, h, opts)
         icon:SetTooltip(opts.name)
         icon.SearchName = opts.search or opts.name
 
-        local pulse, bHovered = 0, false
+        local pulse = 0
         icon.Equipped = opts.equipped
         function icon:Paint(w, h)
+            local bHovered = self:IsHovered()
+            pulse = Lerp(FrameTime() * 8, pulse, 0)
             DrawBox(w, h, bHovered and colors.iconHover or colors.icon, self.Equipped and colors.equippedBorder or bHovered and colors.scrollbarGripHover or colors.icon, self.Equipped and 2 or 1)
             if self.Equipped then draw.RoundedBox(4, 0, 0, w, h, colors.equipped) end
             surface.SetDrawColor(255, 255, 255, pulse * 100)
@@ -420,50 +376,25 @@ local function CreateMenu(title, h, opts)
             draw.SimpleText(opts.name, "DermaDefault", bFits and w / 2 or 4, h - tall / 2 - 2, colors.mainText, bFits and TEXT_ALIGN_CENTER or TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
 
-        function icon:Think()
-            if menu.Closed or not IsValid(menu) then
-                if bHovered then
-                    bHovered = false
-                    if opts.onHoverEnd then opts.onHoverEnd() end
-                end
+        function icon:OnCursorEntered()
+            if menu.DetailName then
+                menu.DetailName:SetText(opts.name)
+                menu.DetailText:SetText(isfunction(opts.text) and opts.text() or opts.text or "")
+            end
+            opts.onHover()
+        end
+
+        function icon:OnMousePressed(key)
+            if key == MOUSE_RIGHT then
+                if opts.link then gui.OpenURL(opts.link) end
                 return
             end
 
-            local bNow = CursorInside(self) and CursorInside(menu)
-            if bNow and not bHovered then
-                menu.HoveredIcon = self
-                if IsValid(menu.DetailName) then
-                    menu.DetailName:SetText(opts.name)
-                    menu.DetailText:SetText(isfunction(opts.text) and opts.text() or opts.text or "")
-                end
-                if opts.onHover then opts.onHover() end
-            elseif bHovered and not bNow and menu.HoveredIcon == self then
-                menu.HoveredIcon = nil
-                if opts.onHoverEnd then opts.onHoverEnd() end
-            end
-            bHovered = bNow
-            pulse = Lerp(FrameTime() * 8, pulse, 0)
-        end
-
-        function icon:Select()
             opts.onSelect()
             surface.PlaySound(opts.sound or "player/weapon_draw_0" .. math.random(2, 5) .. ".wav")
             pulse = 1
             for _, child in ipairs(self:GetParent():GetChildren()) do
                 child.Equipped = child == self
-            end
-        end
-
-        function icon:OnMousePressed(key)
-            if menu.Closed or not CursorInside(self) or not CursorInside(menu) then
-                if IsValid(menu) then menu:Close() end
-                return
-            end
-
-            if key ~= MOUSE_RIGHT then
-                self:Select()
-            elseif opts.link then
-                gui.OpenURL(opts.link)
             end
         end
 
@@ -501,64 +432,37 @@ end
 function PANEL:OpenMenu(camId, ...)
     if IsValid(self.Menu) then self.Menu:Close() end
 
-    local menu = CreateMenu(...)
-    self.Menu = menu
-    self.CamId = camId
-    function menu.OnClose()
-        if menu.OnCancel then menu.OnCancel() end
-        if IsValid(self) and self.Menu == menu then self.CamId = "All" end
-    end
+    self.Menu = CreateMenu(...)
+    self.Menu.CamId = camId
 
-    return menu
+    return self.Menu
 end
 
-local function CopyInto(dst, src)
-    local copy = table.Copy(src)
-    for k in pairs(dst) do
-        if copy[k] == nil then dst[k] = nil end
-    end
-    for k, v in pairs(copy) do dst[k] = v end
-end
-
-function PANEL:AddLook(menu, camId, opts, change)
-    local tbl = self.AppearanceTable
-
-    if not menu.PreviewBase then
-        menu.PreviewBase = table.Copy(tbl)
-        function menu.OnCancel()
-            CopyInto(tbl, menu.PreviewBase)
-            if IsValid(self) then self:Refresh() end
-        end
-    end
-
-    local function Apply()
-        CopyInto(tbl, menu.PreviewBase)
-        change(tbl)
-        self:Refresh()
-    end
-
-    function opts.onHover() Apply() end
-
-    function opts.onHoverEnd()
-        CopyInto(tbl, menu.PreviewBase)
-        if IsValid(self) then self:Refresh() end
-    end
-
-    function opts.onSelect()
-        Apply()
-        menu.PreviewBase = table.Copy(tbl)
-    end
-
-    function opts.create(icon)
-        local look = table.Copy(menu.PreviewBase)
+-- Adds an item that changes one thing. Hovering it shows the change on the big preview, clicking it makes the change
+function PANEL:AddLook(menu, opts, change)
+    local function GetLook()
+        local look = table.Copy(self.AppearanceTable)
         change(look)
         APmodule.NormalizeAppearance(look)
 
-        local preview = APmodule.CreatePreview(icon, look, cams[camId])
-        preview:Dock(FILL)
-        preview:DockMargin(2, 2, 2, 2)
+        return look
+    end
 
-        return preview
+    function opts.onHover() self:ShowLook(GetLook()) end
+
+    function opts.onSelect()
+        change(self.AppearanceTable)
+        self:Refresh()
+    end
+
+    if opts.create == nil then
+        function opts.create(icon)
+            local preview = APmodule.CreatePreview(icon, GetLook(), cams[menu.CamId])
+            preview:Dock(FILL)
+            preview:DockMargin(2, 2, 2, 2)
+
+            return preview
+        end
     end
 
     menu:AddIcon(opts)
@@ -571,7 +475,7 @@ function PANEL:OpenClothesMenu(strSlot, title, camId)
     for id, strMat in SortedPairs(APmodule.Clothes[APmodule.GetModelData(tbl.AModel).sex and 2 or 1]) do
         local desc, other = APmodule.ClothesDesc[id] or {}, APmodule.OtherClothesDesc[id] or {}
         local name = desc.name or other[1] or string.NiceName(id)
-        self:AddLook(menu, camId, {
+        self:AddLook(menu, {
             name = name,
             search = id .. " " .. name,
             text = function()
@@ -584,13 +488,13 @@ function PANEL:OpenClothesMenu(strSlot, title, camId)
     end
 end
 
-function PANEL:AddBodygroupLooks(menu, camId, strGroup, title)
+function PANEL:AddBodygroupLooks(menu, strGroup, title)
     local tbl = self.AppearanceTable
     local options = APmodule.GetBodygroupOptions(self.Viewer.Entity, strGroup, APmodule.GetModelData(tbl.AModel).sex)
     if title and not table.IsEmpty(options) then menu:AddSection(title) end
 
     for strName in SortedPairs(options) do
-        self:AddLook(menu, camId, {
+        self:AddLook(menu, {
             name = strName,
             equipped = tbl.ABodygroups[strGroup] == strName
         }, function(look) look.ABodygroups[strGroup] = strName end)
@@ -598,7 +502,7 @@ function PANEL:AddBodygroupLooks(menu, camId, strGroup, title)
 end
 
 function PANEL:OpenBodygroupMenu(strGroup, title, camId)
-    self:AddBodygroupLooks(self:OpenMenu(camId, title, 160, {details = true}), camId, strGroup)
+    self:AddBodygroupLooks(self:OpenMenu(camId, title, 160, {details = true}), strGroup)
 end
 
 local handNotes = {
@@ -618,7 +522,7 @@ function PANEL:OpenGlovesMenu()
             if bTorn and (strName == "None" or tbl.ABodygroups.sheet == "Robotic Arm") then continue end
             if not bTorn and not APmodule.HandsAllowed(tbl.ABodygroups.sheet, strName) then continue end
 
-            self:AddLook(menu, "Hands", {
+            self:AddLook(menu, {
                 name = strName,
                 text = handNotes[strName] or "Hand covering.",
                 equipped = tbl.ABodygroups[strGroup] == strName and (bTorn or not tbl.ABodygroups.gloves2)
@@ -634,7 +538,7 @@ function PANEL:OpenFaceMenu()
     local tbl = self.AppearanceTable
     local menu = self:OpenMenu("Face", "Select Facemap", 150, {details = true})
     for strFace in SortedPairs(APmodule.GetFaces(APmodule.GetModelData(tbl.AModel))) do
-        self:AddLook(menu, "Face", {
+        self:AddLook(menu, {
             name = strFace,
             text = "Facial appearance variant.",
             equipped = tbl.AFacemap == strFace
@@ -646,7 +550,7 @@ function PANEL:OpenModelMenu()
     local menu = self:OpenMenu("All", "Select Model", 200, {details = true})
     for iSex = 1, 2 do
         for strModel in SortedPairs(APmodule.PlayerModels[iSex]) do
-            self:AddLook(menu, "All", {
+            self:AddLook(menu, {
                 name = strModel,
                 text = iSex == 2 and "Female player model." or "Male player model.",
                 equipped = self.AppearanceTable.AModel == strModel
@@ -658,27 +562,22 @@ end
 -- index: 1 hats, 2 face, 3 body
 function PANEL:OpenAccessoryMenu(index, title, camId, placements)
     local tbl = self.AppearanceTable
-    local worn = tbl.AAttachments[index]
     local menu = self:OpenMenu(camId, title, 156, {search = true})
 
-    local function Show(id)
-        tbl.AAttachments[index] = id
-    end
-
-    function menu.OnCancel() Show(worn) end
-
     local function AddIcon(id, name, create, paintOver)
-        menu:AddIcon({
+        self:AddLook(menu, {
             name = name,
             search = id .. " " .. name,
             create = create,
             paintOver = paintOver,
-            equipped = worn == id,
-            sound = "player/clothes_generic_foley_0" .. math.random(5) .. ".wav",
-            onHover = function() Show(id) end,
-            onHoverEnd = function() Show(worn) end,
-            onSelect = function() worn = id end
-        })
+            equipped = tbl.AAttachments[index] == id,
+            sound = "player/clothes_generic_foley_0" .. math.random(5) .. ".wav"
+        }, function(look)
+            for i, other in ipairs(look.AAttachments) do -- random appearances can have one of these in another slot
+                if placements[(hg.Accessories[other] or {}).placement] then look.AAttachments[i] = "none" end
+            end
+            look.AAttachments[index] = id
+        end)
     end
 
     for id, data in SortedPairs(hg.Accessories) do
@@ -722,7 +621,7 @@ function PANEL:OpenAccessoryMenu(index, title, camId, placements)
         end)
     end
 
-    AddIcon("none", "None", nil, function(w, h)
+    AddIcon("none", "None", false, function(w, h)
         local margin = ScreenScale(8)
         surface.SetDrawColor(colors.highlightText)
         surface.DrawLine(margin, margin, w - margin, h - margin)
@@ -780,13 +679,19 @@ end
 function PANEL:Refresh()
     local tbl = self.AppearanceTable
     APmodule.NormalizeAppearance(tbl)
-
-    local mdl = APmodule.GetModelData(tbl.AModel).mdl
-    if self.Viewer:GetModel() ~= mdl then self.Viewer:SetModel(mdl) end
-    self.Viewer.Dressed = nil
+    self:ShowLook(tbl)
 
     self.ModelSelector:SetText(tbl.AModel)
     self.NameEntry:SetText(tbl.AName)
+end
+
+-- Puts a look on the big preview without changing the appearance
+function PANEL:ShowLook(look)
+    self.Look = look
+
+    local mdl = APmodule.GetModelData(look.AModel).mdl
+    if self.Viewer:GetModel() ~= mdl then self.Viewer:SetModel(mdl) end
+    self.Viewer.Dressed = nil
 end
 
 function PANEL:CreateViewer()
@@ -805,22 +710,32 @@ function PANEL:CreateViewer()
     viewer.LookX = 0
     viewer.Angles = Angle(0, 0, 0)
 
+    local camId = "All"
     local fov, pitch, offset = 75, 11, 0
     function viewer:Think()
-        if not IsValid(self.Entity) then self:SetModel(APmodule.GetModelData(main.AppearanceTable.AModel).mdl) end
+        local menu = main.Menu
+        if IsValid(menu) then
+            camId = menu.CamId or "All"
+        elseif not input.IsMouseDown(MOUSE_LEFT) then -- the button under the cursor may open the next menu
+            camId = "All"
+        end
 
-        if not IsValid(main.Menu) then main.CamId = "All" end
-        local bAll = main.CamId == "All"
-        fov = LerpFT(0.05, fov, bAll and 75 or 35)
-        pitch = LerpFT(0.05, pitch, bAll and 11 or 0)
-        offset = LerpFT(0.1, offset, offsets[main.CamId])
+        -- back to the real appearance when the cursor leaves the menu or the menu closes
+        if main.Look ~= main.AppearanceTable and not (IsValid(menu) and (menu:IsHovered() or menu:IsChildHovered())) then main:ShowLook(main.AppearanceTable) end
+        if not IsValid(self.Entity) then self:SetModel(APmodule.GetModelData(main.Look.AModel).mdl) end
+
+        -- all at the same speed, or the camera swings past the body part
+        local bAll = camId == "All"
+        fov = LerpFT(0.08, fov, bAll and 75 or 35)
+        pitch = LerpFT(0.08, pitch, bAll and 11 or 0)
+        offset = LerpFT(0.08, offset, offsets[camId])
         self:SetFOV(fov)
         self:SetLookAng(Angle(pitch, 180, 0))
         self:SetCamPos(Vector(100, 0, 55 * offset))
     end
 
     function viewer:LayoutEntity(ent)
-        local tbl = main.AppearanceTable
+        local tbl = main.Look
         if self.Dressed ~= ent then
             self.Dressed = ent
             ent:SetSequence(ent:LookupSequence("idle_suitcase"))
@@ -839,14 +754,13 @@ function PANEL:CreateViewer()
     end
 
     function viewer:PostDrawModel(ent)
-        local keep = {}
-        for _, id in ipairs(main.AppearanceTable.AAttachments) do
-            keep[id] = true
+        local worn = main.Look.AAttachments
+        for _, id in ipairs(worn) do
             DrawAccesories(ent, ent, id, hg.Accessories[id], false, true)
         end
 
         for id, model in pairs(ent.modelAccess or {}) do
-            if keep[id] then continue end
+            if table.HasValue(worn, id) then continue end
             if IsValid(model) then model:Remove() end
             ent.modelAccess[id] = nil
         end
@@ -1045,8 +959,8 @@ function PANEL:CreateSelectors()
 
     self.Extras = AddSelector("Extras", -1, 3, function()
         local menu = self:OpenMenu("Face", "Glasses and Hair", 160, {details = true})
-        self:AddBodygroupLooks(menu, "Face", "glasses", "Glasses")
-        self:AddBodygroupLooks(menu, "Face", "hair", "Hair")
+        self:AddBodygroupLooks(menu, "glasses", "Glasses")
+        self:AddBodygroupLooks(menu, "hair", "Hair")
     end)
     self.Extras:SetVisible(false)
 
@@ -1095,7 +1009,6 @@ end
 function PANEL:PostInit()
     self:SetBorder(false)
     self:SetDraggable(false)
-    self.CamId = "All"
 
     self:CreateViewer()
     self:CreateTopBar()
