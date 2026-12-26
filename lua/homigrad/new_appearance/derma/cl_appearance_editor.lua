@@ -457,17 +457,40 @@ function PANEL:OpenMenu(camId, ...)
     return menu
 end
 
--- Adds a preview of the current appearance with one thing changed. Clicking it makes the same change to the real one
+local function CopyInto(dst, src)
+    local copy = table.Copy(src)
+    for k in pairs(dst) do
+        if copy[k] == nil then dst[k] = nil end
+    end
+    for k, v in pairs(copy) do dst[k] = v end
+end
+
 function PANEL:AddLook(menu, camId, opts, change)
     local tbl = self.AppearanceTable
 
-    function opts.onSelect()
+    if not menu.PreviewBase then
+        menu.PreviewBase = table.Copy(tbl)
+        function menu.OnCancel()
+            CopyInto(tbl, menu.PreviewBase)
+            if IsValid(self) then self:Refresh() end
+        end
+    end
+
+    local function Apply()
+        CopyInto(tbl, menu.PreviewBase)
         change(tbl)
         self:Refresh()
     end
 
+    function opts.onHover() Apply() end
+
+    function opts.onSelect()
+        Apply()
+        menu.PreviewBase = table.Copy(tbl)
+    end
+
     function opts.create(icon)
-        local look = table.Copy(tbl)
+        local look = table.Copy(menu.PreviewBase)
         change(look)
         APmodule.NormalizeAppearance(look)
 
