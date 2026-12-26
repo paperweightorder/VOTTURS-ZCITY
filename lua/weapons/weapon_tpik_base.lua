@@ -675,7 +675,7 @@ function SWEP:PlayAnim(anim,time,cycling,callbackFuncName,reverse,sendtoclient)
 			timer.Create(TimerName, Time * k, 1, function()
 				if not IsValid(self) then return end
 				if seq != self.seq then self:VM_RemoveAllEvents() end
-				v(self, mdl)
+				if IsValid(self.worldModel) then v(self, self.worldModel) end -- the model is removed when the gun leaves the view
 				self.VM_TimerEvents[TimerID] = nil
 			end)
 
