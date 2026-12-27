@@ -8,6 +8,7 @@ if CLIENT then
 		
 		if not IsValid(self) then return end
 		if !broadcastAnyways and self:GetOwner() == LocalPlayer() and !game.SinglePlayer() then
+			if self.AutomaticDraw then self:Draw(true) end -- the server fired, so a round is chambered here too
 			if self:LastShootTime() + 0.05 > CurTime() then return end
 			if self.PlayShootFX then
 				self:PlayShootFX()

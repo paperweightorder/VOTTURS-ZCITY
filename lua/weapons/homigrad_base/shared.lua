@@ -515,8 +515,6 @@ function SWEP:Shoot(override)
 	primary.RealAutomatic = primary.RealAutomatic or weapons_Get(self:GetClass()).Primary.Automatic
 	primary.Automatic = primary.RealAutomatic
 	
-	if CLIENT then self:SetClip1(self:GetNWInt("Clip1")) end
-	
 	self:PrimaryShoot()
 	self:PrimaryShootPost()
 end
