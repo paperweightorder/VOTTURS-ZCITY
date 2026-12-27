@@ -1,5 +1,6 @@
 local MODE = MODE
 MODE.SendFootStepEvery = 3
+MODE.SendFootStepEveryHunter = 2
 -- MODE.SendFootStepEvery = 1
 
 util.AddNetworkString("HMCD_Professions_Abilities_AddFootstep")
@@ -16,12 +17,19 @@ end
 
 --\\
 hook.Add("HG_PlayerFootstep_Notify", "HMCD_Professions_Abilities", function(ply, pos, foot, snd, volume, filter)
-	ply.ProfessionAbility_FootstepsAmt = ply.ProfessionAbility_FootstepsAmt or 0
-	ply.ProfessionAbility_FootstepsAmt = ply.ProfessionAbility_FootstepsAmt + 1
-	
-	if(ply.ProfessionAbility_FootstepsAmt >= MODE.SendFootStepEvery)then
-		ply.ProfessionAbility_FootstepsAmt = 0
-		
+	ply.ProfessionAbility_FootstepsAmt = (ply.ProfessionAbility_FootstepsAmt or 0) + 1
+
+	local recepients = {}
+
+	for _, recepient_ply in player.Iterator() do
+		local send_every = MODE.IsHunterRole(recepient_ply.SubRole) and MODE.SendFootStepEveryHunter or recepient_ply.Profession == "huntsman" and MODE.SendFootStepEvery
+
+		if(send_every and recepient_ply != ply and ply.ProfessionAbility_FootstepsAmt % send_every == 0)then
+			recepients[#recepients+1] = recepient_ply
+		end
+	end
+
+	if(#recepients > 0)then
 		net.Start("HMCD_Professions_Abilities_AddFootstep")
 			net.WriteVector(pos)
 			net.WriteFloat(ply:EyeAngles().y)
@@ -34,14 +42,6 @@ hook.Add("HG_PlayerFootstep_Notify", "HMCD_Professions_Abilities", function(ply,
 			end
 			
 			net.WriteColor(character_color, false)
-			
-			local recepients = {}
-			
-			for _, recepient_ply in player.Iterator() do
-				if((recepient_ply.Profession == "huntsman" or MODE.IsHunterRole(recepient_ply.SubRole)) and recepient_ply != ply)then
-					recepients[#recepients+1] = recepient_ply
-				end
-			end
 		net.Send(recepients)
 	end
 end)

@@ -1,22 +1,16 @@
 local MODE = MODE
 local mode_type = mode_type --; Watafucko ahhh
 
-MODE.FootStepsDrawDistanceSqr = 290
-MODE.FootStepsArrangementDistanceSqr = MODE.FootStepsDrawDistanceSqr + 100
-MODE.FootStepsDrawDistanceCrouchedSqr = 800
-MODE.FootStepsArrangementDistanceCrouchedSqr = MODE.FootStepsDrawDistanceCrouchedSqr + 100
+MODE.FootStepsDrawDistanceSqr = 290 ^ 2
+MODE.FootStepsDrawDistanceCrouchedSqr = 800 ^ 2
+MODE.FootStepsArrangementDistanceSqr = 900 ^ 2
 MODE.FootStepsCurDrawDistanceSqr = MODE.FootStepsDrawDistanceSqr
-MODE.FootStepsCurArrangementDistanceSqr = MODE.FootStepsArrangementDistanceSqr
-
-MODE.FootStepsDrawDistanceSqr = MODE.FootStepsDrawDistanceSqr ^ 2
-MODE.FootStepsArrangementDistanceSqr = MODE.FootStepsArrangementDistanceSqr ^ 2
-MODE.FootStepsDrawDistanceCrouchedSqr = MODE.FootStepsDrawDistanceCrouchedSqr ^ 2
-MODE.FootStepsArrangementDistanceCrouchedSqr = MODE.FootStepsArrangementDistanceCrouchedSqr ^ 2
 
 MODE.FootSteps = MODE.FootSteps or {}
 MODE.FootStepsAmt = MODE.FootStepsAmt or 0 --; Auto calculated
 MODE.ArrangedFootSteps = MODE.ArrangedFootSteps or {}
 MODE.FootStepsArrangementTimeCD = 1
+MODE.FootStepsArrangementTimeCDHunter = 0.25
 MODE.NextFootStepsArrangementTime = 0
 MODE.FootStepsLifeTimeMin = 10
 MODE.FootStepsLifeTimeMax = 5000
@@ -67,15 +61,7 @@ hook.Add("PostDrawTranslucentRenderables", "HMCD_Professions_Abilities", functio
 		MODE.NextFootStepsArrangementTime = math.huge
 		
 		MODE.CoroutineFootStepsArrangement = coroutine.create(function()
-			local frame_time = FrameTime()
 			local new_arranged_footsteps = {}
-			
-			if(LocalPlayer():Crouching())then
-				MODE.FootStepsCurArrangementDistanceSqr = Lerp(frame_time * 3, MODE.FootStepsCurArrangementDistanceSqr, MODE.FootStepsArrangementDistanceCrouchedSqr)
-			else
-				MODE.FootStepsCurArrangementDistanceSqr = Lerp(frame_time * 3, MODE.FootStepsCurArrangementDistanceSqr, MODE.FootStepsArrangementDistanceSqr)
-			end
-
 			local iteration = 0
 			
 			for footstep_key, footstep_info in pairs(MODE.FootSteps) do
@@ -85,7 +71,7 @@ hook.Add("PostDrawTranslucentRenderables", "HMCD_Professions_Abilities", functio
 				if(footstep_info.CreationTime + cur_life_time <= CurTime())then
 					MODE.RemoveFootstep(footstep_key)
 				else
-					if(footstep_info.Pos:DistToSqr(ply_pos) <= MODE.FootStepsCurArrangementDistanceSqr)then
+					if(footstep_info.Pos:DistToSqr(ply_pos) <= MODE.FootStepsArrangementDistanceSqr)then
 						new_arranged_footsteps[#new_arranged_footsteps + 1] = footstep_info
 					end
 				end
@@ -99,7 +85,7 @@ hook.Add("PostDrawTranslucentRenderables", "HMCD_Professions_Abilities", functio
 			
 			MODE.ArrangedFootSteps = new_arranged_footsteps
 			MODE.CoroutineFootStepsArrangement = nil
-			MODE.NextFootStepsArrangementTime = CurTime() + MODE.FootStepsArrangementTimeCD
+			MODE.NextFootStepsArrangementTime = CurTime() + (MODE.IsHunterRole(LocalPlayer().SubRole) and MODE.FootStepsArrangementTimeCDHunter or MODE.FootStepsArrangementTimeCD)
 		end)
 		
 		coroutine.resume(MODE.CoroutineFootStepsArrangement)
@@ -116,12 +102,14 @@ hook.Add("PostDrawTranslucentRenderables", "HMCD_Professions_Abilities", functio
 		
 		cam.Start3D(ply_pos, ply_angs)
 			for footstep_key, footstep_info in ipairs(MODE.ArrangedFootSteps) do
+				local dist_sqr = footstep_info.Pos:DistToSqr(ply_pos)
+				if(dist_sqr >= MODE.FootStepsCurDrawDistanceSqr)then continue end
+
 				local length = 20
 				
 				render.SetMaterial(footMat)
 				
-				local dist_sqr = footstep_info.Pos:DistToSqr(ply_pos)
-				footstep_info.Color.a = math.max((1 - (dist_sqr / MODE.FootStepsCurDrawDistanceSqr)), 0) * 255
+				footstep_info.Color.a = (1 - (dist_sqr / MODE.FootStepsCurDrawDistanceSqr)) * 255
 				
 				render.DrawQuadEasy(footstep_info.Pos, footstep_info.Normal, 10, length, footstep_info.Color, footstep_info.Ang)
 			end
